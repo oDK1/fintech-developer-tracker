@@ -32,21 +32,40 @@ except ImportError:
     )
 
 # =============================================================================
-# Page Configuration
+# Page Configuration (only when running directly)
 # =============================================================================
 
-st.set_page_config(
-    page_title="Fintech Developer Tracker",
-    page_icon="🎯",
-    layout="wide",
-    initial_sidebar_state="expanded",
-)
+# Flag to track if page was set up (for import safety)
+_PAGE_CONFIGURED = False
 
-# =============================================================================
-# Custom CSS
-# =============================================================================
 
-st.markdown("""
+def setup_page():
+    """Set up page configuration and CSS. Safe to call multiple times."""
+    global _PAGE_CONFIGURED
+    if _PAGE_CONFIGURED:
+        return
+    _PAGE_CONFIGURED = True
+
+    # Only call set_page_config if running directly
+    # When imported, the importer handles page config
+    try:
+        st.set_page_config(
+            page_title="Fintech Developer Tracker",
+            page_icon="🎯",
+            layout="wide",
+            initial_sidebar_state="expanded",
+        )
+    except st.errors.StreamlitAPIException:
+        # Page config already set (likely imported by app.py)
+        pass
+
+    # Apply custom CSS
+    apply_custom_css()
+
+
+def apply_custom_css():
+    """Apply custom CSS styling."""
+    st.markdown("""
 <style>
     /* Alert type badges */
     .alert-badge-left_org {
@@ -706,6 +725,9 @@ def render_sidebar():
 
 def main():
     """Main entry point for the Streamlit dashboard."""
+    # Set up page configuration and CSS
+    setup_page()
+
     # Initialize database
     init_database()
 

@@ -840,3 +840,39 @@ def count_snapshots(db_path: Optional[str] = None) -> int:
         cursor = conn.cursor()
         cursor.execute("SELECT COUNT(*) FROM developer_snapshots")
         return cursor.fetchone()[0]
+
+
+def count_alerts(status: Optional[str] = None, db_path: Optional[str] = None) -> int:
+    """
+    Count alerts, optionally filtered by status.
+
+    Args:
+        status: Optional status filter
+        db_path: Optional database path
+
+    Returns:
+        Count of matching alerts
+    """
+    with get_connection(db_path) as conn:
+        cursor = conn.cursor()
+        if status:
+            cursor.execute("SELECT COUNT(*) FROM alerts WHERE status = ?", (status,))
+        else:
+            cursor.execute("SELECT COUNT(*) FROM alerts")
+        return cursor.fetchone()[0]
+
+
+def count_watch_list(db_path: Optional[str] = None) -> int:
+    """
+    Count entries in watch list.
+
+    Args:
+        db_path: Optional database path
+
+    Returns:
+        Count of watch list entries
+    """
+    with get_connection(db_path) as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT COUNT(*) FROM watch_list")
+        return cursor.fetchone()[0]
