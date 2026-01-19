@@ -515,6 +515,47 @@ class GitHubClient:
             for c in items
         ]
 
+    def get_user_repos(
+        self,
+        username: str,
+        max_pages: Optional[int] = None,
+        sort: str = "created"
+    ) -> list[dict[str, Any]]:
+        """
+        Get public repositories of a user.
+
+        Args:
+            username: GitHub username
+            max_pages: Maximum number of pages to fetch
+            sort: Sort by: created, updated, pushed, full_name
+
+        Returns:
+            List of repository data
+
+        Raises:
+            NotFoundError: If user doesn't exist
+            GitHubAPIError: For other API errors
+        """
+        items = self._paginate(
+            f"/users/{username}/repos",
+            params={"sort": sort, "type": "owner", "direction": "desc"},
+            max_pages=max_pages
+        )
+        return [
+            {
+                "name": r.get("name"),
+                "full_name": r.get("full_name"),
+                "description": r.get("description"),
+                "html_url": r.get("html_url"),
+                "language": r.get("language"),
+                "stargazers_count": r.get("stargazers_count"),
+                "forks_count": r.get("forks_count"),
+                "pushed_at": r.get("pushed_at"),
+                "created_at": r.get("created_at"),
+            }
+            for r in items
+        ]
+
     def check_rate_limit(self) -> dict[str, Any]:
         """
         Check current rate limit status directly from API.
@@ -590,3 +631,12 @@ def get_repo_contributors(
 ) -> list[dict[str, Any]]:
     """Get contributors to a repository using default client."""
     return get_client().get_repo_contributors(owner, repo, max_pages)
+
+
+def get_user_repos(
+    username: str,
+    max_pages: Optional[int] = None,
+    sort: str = "created"
+) -> list[dict[str, Any]]:
+    """Get public repositories of a user using default client."""
+    return get_client().get_user_repos(username, max_pages, sort)
