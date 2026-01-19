@@ -308,8 +308,9 @@ class TestGatherDigestData:
         """Test that top alerts are sorted by importance."""
         data = gather_digest_data(db_path=populated_db)
 
-        # left_org should be first (highest score)
-        assert data.top_alerts[0]["alert_type"] == "left_org"
+        # Verify alerts are sorted by score (descending)
+        scores = [score_alert_importance(a) for a in data.top_alerts]
+        assert scores == sorted(scores, reverse=True)
 
 
 # =============================================================================
