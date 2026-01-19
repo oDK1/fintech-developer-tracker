@@ -21,17 +21,6 @@ logger = logging.getLogger(__name__)
 
 
 # =============================================================================
-# Configuration
-# =============================================================================
-
-# Default number of top repos to fetch contributors from per company
-DEFAULT_TOP_REPOS = 5
-
-# Maximum pages to fetch for contributors (to avoid huge repos)
-MAX_CONTRIBUTOR_PAGES = 3
-
-
-# =============================================================================
 # Sync State and Stats
 # =============================================================================
 
@@ -93,7 +82,7 @@ class ProgressCallback:
         """Called when starting to process a company."""
         pass
 
-    def on_company_done(self, company: co.Company, member_count: int, contributor_count: int) -> None:
+    def on_company_done(self, company: co.Company, member_count: int) -> None:
         """Called when done processing a company."""
         pass
 
@@ -119,8 +108,8 @@ class ConsoleProgress(ProgressCallback):
     def on_company_start(self, company: co.Company, index: int, total: int) -> None:
         print(f"\n[{index}/{total}] Processing {company.name} ({company.github_org})...")
 
-    def on_company_done(self, company: co.Company, member_count: int, contributor_count: int) -> None:
-        print(f"    Found {member_count} members, {contributor_count} contributors")
+    def on_company_done(self, company: co.Company, member_count: int) -> None:
+        print(f"    Found {member_count} org members")
 
     def on_developer_processed(self, username: str, is_new: bool) -> None:
         if self.verbose:
@@ -147,8 +136,11 @@ class SyncEngine:
     """
     Engine for synchronizing developer data from GitHub.
 
-    Handles fetching organization members and contributors,
+    Handles fetching organization members (not contributors),
     storing them in the database, and creating baseline snapshots.
+
+    Note: Only org members are tracked to avoid false positives from
+    open-source contributors who are not employees.
     """
 
     def __init__(
@@ -156,7 +148,6 @@ class SyncEngine:
         client: Optional[gh.GitHubClient] = None,
         db_path: Optional[str] = None,
         progress: Optional[ProgressCallback] = None,
-        top_repos: int = DEFAULT_TOP_REPOS,
     ):
         """
         Initialize sync engine.
@@ -165,12 +156,10 @@ class SyncEngine:
             client: GitHub client to use (creates default if not provided)
             db_path: Database path (uses default if not provided)
             progress: Progress callback for reporting
-            top_repos: Number of top repos to fetch contributors from
         """
         self._client = client or gh.get_client()
         self._db_path = db_path
         self._progress = progress or SilentProgress()
-        self._top_repos = top_repos
         self._stats = SyncStats()
         self._state = SyncState()
 
@@ -241,26 +230,6 @@ class SyncEngine:
             max_pages=None
         )
         return members or []
-
-    def _fetch_top_repos(self, org_name: str) -> list[dict]:
-        """Fetch top repositories of an organization by recent activity."""
-        repos = self._safe_api_call(
-            self._client.get_org_repos,
-            org_name,
-            max_pages=1,  # Get first page (most recently pushed)
-            sort="pushed"
-        )
-        return (repos or [])[:self._top_repos]
-
-    def _fetch_repo_contributors(self, org_name: str, repo_name: str) -> list[dict]:
-        """Fetch contributors to a repository."""
-        contributors = self._safe_api_call(
-            self._client.get_repo_contributors,
-            org_name,
-            repo_name,
-            max_pages=MAX_CONTRIBUTOR_PAGES
-        )
-        return contributors or []
 
     def _fetch_user_profile(self, username: str) -> Optional[dict]:
         """Fetch detailed user profile."""
@@ -345,21 +314,24 @@ class SyncEngine:
             self._progress.on_developer_processed(username, is_new=False)
             return False
 
-    def _sync_company(self, company: co.Company) -> tuple[int, int]:
+    def _sync_company(self, company: co.Company) -> int:
         """
         Sync developers from a single company.
+
+        Only syncs actual org members (not repo contributors) to avoid
+        false positives in change detection.
 
         Args:
             company: Company to sync
 
         Returns:
-            Tuple of (member_count, contributor_count)
+            Number of org members found
         """
         org_name = company.github_org
-        member_count = 0
-        contributor_count = 0
 
-        # Fetch org members
+        # Fetch org members only (not contributors)
+        # Contributors are excluded because they may not be employees,
+        # leading to false "left organization" alerts
         members = self._fetch_org_members(org_name)
         member_count = len(members)
 
@@ -368,25 +340,7 @@ class SyncEngine:
             if username:
                 self._process_developer(username, company.name, org_name)
 
-        # Fetch contributors from top repos
-        repos = self._fetch_top_repos(org_name)
-        contributor_usernames = set()
-
-        for repo in repos:
-            repo_name = repo.get("name")
-            if not repo_name:
-                continue
-
-            contributors = self._fetch_repo_contributors(org_name, repo_name)
-            for contrib in contributors:
-                username = contrib.get("login")
-                if username and username not in contributor_usernames:
-                    contributor_usernames.add(username)
-                    self._process_developer(username, company.name, org_name)
-
-        contributor_count = len(contributor_usernames)
-
-        return member_count, contributor_count
+        return member_count
 
     def sync_companies(
         self,
@@ -420,8 +374,8 @@ class SyncEngine:
             self._progress.on_company_start(company, i, total)
 
             try:
-                member_count, contributor_count = self._sync_company(company)
-                self._progress.on_company_done(company, member_count, contributor_count)
+                member_count = self._sync_company(company)
+                self._progress.on_company_done(company, member_count)
                 self._stats.companies_processed += 1
             except Exception as e:
                 error_msg = f"Failed to sync {company.name}: {e}"
@@ -503,13 +457,6 @@ Environment:
         "--dry-run",
         action="store_true",
         help="Preview what would be synced without making changes"
-    )
-    parser.add_argument(
-        "--top-repos",
-        type=int,
-        default=DEFAULT_TOP_REPOS,
-        metavar="N",
-        help=f"Number of top repos to fetch contributors from (default: {DEFAULT_TOP_REPOS})"
     )
     parser.add_argument(
         "--db-path",
@@ -622,7 +569,6 @@ def main(args: Optional[list[str]] = None) -> int:
         client=client,
         db_path=parsed.db_path,
         progress=progress,
-        top_repos=parsed.top_repos,
     )
 
     try:
