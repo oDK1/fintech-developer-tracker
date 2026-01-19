@@ -11,7 +11,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from . import database as db
 from . import companies as co
@@ -182,12 +182,12 @@ class SyncEngine:
     def _wait_for_rate_limit(self) -> None:
         """Wait for rate limit to reset if necessary."""
         if self._client.rate_limit.is_exhausted():
-            wait_seconds = self._client.rate_limit.seconds_until_reset() + 1
+            wait_seconds = max(1, self._client.rate_limit.seconds_until_reset() + 1)
             self._progress.on_rate_limit_wait(wait_seconds)
             self._stats.rate_limit_waits += 1
             time.sleep(wait_seconds)
 
-    def _safe_api_call(self, func: callable, *args, **kwargs) -> Optional[Any]:
+    def _safe_api_call(self, func: Callable[..., Any], *args, **kwargs) -> Optional[Any]:
         """
         Make an API call with rate limit handling.
 
