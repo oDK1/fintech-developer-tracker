@@ -12,6 +12,9 @@ license = {text = "MIT"}
 authors = [
     {name = "Fintech Tracker Team"}
 ]
+dependencies = [
+    "streamlit>=1.28.0",
+]
 
 [project.optional-dependencies]
 dev = [
