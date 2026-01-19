@@ -14,13 +14,22 @@ import streamlit as st
 from datetime import datetime, timedelta
 from typing import Optional
 
-from . import database as db
-from .companies import (
-    COMPANIES,
-    CATEGORIES,
-    Company,
-    get_companies_by_category,
-)
+try:
+    from . import database as db
+    from .companies import (
+        COMPANIES,
+        CATEGORIES,
+        Company,
+        get_companies_by_category,
+    )
+except ImportError:
+    import fintech_tracker.database as db
+    from fintech_tracker.companies import (
+        COMPANIES,
+        CATEGORIES,
+        Company,
+        get_companies_by_category,
+    )
 
 # =============================================================================
 # Page Configuration
