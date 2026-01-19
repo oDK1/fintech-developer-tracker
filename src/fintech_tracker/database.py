@@ -137,6 +137,28 @@ def init_schema(db_path: Optional[str] = None) -> None:
             ON watch_list(added_at)
         """)
 
+        # developer_snapshots table - for tracking changes over time
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS developer_snapshots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                github_username TEXT NOT NULL,
+                bio TEXT,
+                companies TEXT,  -- JSON array of org names at snapshot time
+                snapshot_at TIMESTAMP NOT NULL,
+                FOREIGN KEY (github_username) REFERENCES developers(github_username)
+            )
+        """)
+
+        # Indexes for snapshots
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS idx_snapshots_username
+            ON developer_snapshots(github_username)
+        """)
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS idx_snapshots_timestamp
+            ON developer_snapshots(snapshot_at)
+        """)
+
 
 def _serialize_json(value: Any) -> Optional[str]:
     """Serialize a Python object to JSON string."""
@@ -648,3 +670,173 @@ def is_on_watch_list(developer_username: str, db_path: Optional[str] = None) -> 
         True if on watch list, False otherwise
     """
     return get_watch_list_entry(developer_username, db_path) is not None
+
+
+# =============================================================================
+# Developer Snapshot Operations
+# =============================================================================
+
+def create_snapshot(
+    github_username: str,
+    bio: Optional[str] = None,
+    companies: Optional[list] = None,
+    db_path: Optional[str] = None
+) -> dict:
+    """
+    Create a snapshot of a developer's current state.
+
+    Args:
+        github_username: GitHub username
+        bio: Current bio
+        companies: Current list of organizations
+        db_path: Optional database path
+
+    Returns:
+        The created snapshot record
+    """
+    now = _now()
+    with get_connection(db_path) as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO developer_snapshots (github_username, bio, companies, snapshot_at)
+            VALUES (?, ?, ?, ?)
+        """, (github_username, bio, _serialize_json(companies), now))
+        snapshot_id = cursor.lastrowid
+
+    return get_snapshot(snapshot_id, db_path)
+
+
+def get_snapshot(snapshot_id: int, db_path: Optional[str] = None) -> Optional[dict]:
+    """
+    Get a snapshot by ID.
+
+    Args:
+        snapshot_id: Snapshot ID
+        db_path: Optional database path
+
+    Returns:
+        Snapshot record as dict, or None if not found
+    """
+    with get_connection(db_path) as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM developer_snapshots WHERE id = ?", (snapshot_id,))
+        row = cursor.fetchone()
+        if row is None:
+            return None
+        result = _row_to_dict(row)
+        result["companies"] = _deserialize_json(result["companies"])
+        return result
+
+
+def get_latest_snapshot(
+    github_username: str,
+    db_path: Optional[str] = None
+) -> Optional[dict]:
+    """
+    Get the most recent snapshot for a developer.
+
+    Args:
+        github_username: GitHub username
+        db_path: Optional database path
+
+    Returns:
+        Most recent snapshot record, or None if no snapshots exist
+    """
+    with get_connection(db_path) as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT * FROM developer_snapshots
+            WHERE github_username = ?
+            ORDER BY snapshot_at DESC
+            LIMIT 1
+        """, (github_username,))
+        row = cursor.fetchone()
+        if row is None:
+            return None
+        result = _row_to_dict(row)
+        result["companies"] = _deserialize_json(result["companies"])
+        return result
+
+
+def list_snapshots(
+    github_username: str,
+    limit: int = 100,
+    offset: int = 0,
+    db_path: Optional[str] = None
+) -> list[dict]:
+    """
+    List snapshots for a developer.
+
+    Args:
+        github_username: GitHub username
+        limit: Maximum number of results
+        offset: Number of results to skip
+        db_path: Optional database path
+
+    Returns:
+        List of snapshot records, most recent first
+    """
+    with get_connection(db_path) as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT * FROM developer_snapshots
+            WHERE github_username = ?
+            ORDER BY snapshot_at DESC
+            LIMIT ? OFFSET ?
+        """, (github_username, limit, offset))
+
+        results = []
+        for row in cursor.fetchall():
+            record = _row_to_dict(row)
+            record["companies"] = _deserialize_json(record["companies"])
+            results.append(record)
+        return results
+
+
+def delete_snapshot(snapshot_id: int, db_path: Optional[str] = None) -> bool:
+    """
+    Delete a snapshot.
+
+    Args:
+        snapshot_id: Snapshot ID to delete
+        db_path: Optional database path
+
+    Returns:
+        True if deleted, False if not found
+    """
+    with get_connection(db_path) as conn:
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM developer_snapshots WHERE id = ?", (snapshot_id,))
+        return cursor.rowcount > 0
+
+
+def count_developers(db_path: Optional[str] = None) -> int:
+    """
+    Count total number of developers in database.
+
+    Args:
+        db_path: Optional database path
+
+    Returns:
+        Total count of developers
+    """
+    with get_connection(db_path) as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT COUNT(*) FROM developers")
+        return cursor.fetchone()[0]
+
+
+def count_snapshots(db_path: Optional[str] = None) -> int:
+    """
+    Count total number of snapshots in database.
+
+    Args:
+        db_path: Optional database path
+
+    Returns:
+        Total count of snapshots
+    """
+    with get_connection(db_path) as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT COUNT(*) FROM developer_snapshots")
+        return cursor.fetchone()[0]
