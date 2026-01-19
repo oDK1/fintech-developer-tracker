@@ -2,22 +2,18 @@
 Streamlit Cloud entry point for Fintech Developer Tracker.
 """
 import sys
+import os
 from pathlib import Path
 
+# Get the app directory
+APP_DIR = Path(__file__).parent
+
 # Add src to path for imports
-sys.path.insert(0, str(Path(__file__).parent / "src"))
+sys.path.insert(0, str(APP_DIR / "src"))
+
+# Set database path to the committed database file
+DB_PATH = str(APP_DIR / "fintech_tracker.db")
+os.environ["FINTECH_TRACKER_DB"] = DB_PATH
 
 # Import and run the dashboard
 from fintech_tracker.dashboard import *
-
-# Initialize database and seed demo data if empty
-import fintech_tracker.database as db
-
-db.init_schema()
-
-# Check if we need to seed demo data
-developers = db.list_developers(limit=1)
-if not developers:
-    # Run seed script logic inline for cloud deployment
-    import subprocess
-    subprocess.run([sys.executable, "scripts/seed_demo_data.py"], cwd=Path(__file__).parent)
